@@ -1,0 +1,50 @@
+name: Build Web Game APK
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Locate & Prepare Web Files
+        run: |
+          if [ -f "package.json" ]; then
+            npm install
+            npm run build || true
+          fi
+          rm -rf www_app
+          mkdir -p www_app
+          INDEX_FILE=$(find . -maxdepth 4 -name "index.html" -not -path "*/node_modules/*" -not -path "*/.git/*" | head -n 1)
+          if [ -n "$INDEX_FILE" ]; then
+            WEB_DIR=$(dirname "$INDEX_FILE")
+            cp -r "$WEB_DIR"/* www_app/
+          else
+            cp -r * www_app/ 2>/dev/null || true
+            HTML_FILE=$(find www_app -maxdepth 1 -name "*.html" | head -n 1)
+            if [ -n "$HTML_FILE" ]; then
+              cp "$HTML_FILE" www_app/index.html
+            fi
+          fi
+          rm -rf www_app/.git www_app/.github www_app/node_modules www_app/www_app www_app/android
+      - name: Convert Web to Android with Capacitor
+        run: |
+          if [ ! -f "package.json" ]; then npm init -y; fi
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "OmarBasha" "com.omarbasha.game" --web-dir="www_app"
+          npx cap add android
+          npx cap sync android
+      - name: Build Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
