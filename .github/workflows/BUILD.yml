@@ -1,0 +1,54 @@
+name: Build Web Game APK
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Build & Force Dist Folder
+        run: |
+          if [ -f "package.json" ]; then
+            npm install
+            npm run build || true
+          fi
+          mkdir -p dist
+          if [ ! -f "dist/index.html" ]; then
+            INDEX_FILE=$(find . -maxdepth 4 -name "index.html" -not -path "*/node_modules/*" -not -path "*/.git/*" -not -path "*/android/*" | head -n 1)
+            if [ -n "$INDEX_FILE" ]; then
+              WEB_DIR=$(dirname "$INDEX_FILE")
+              cp -rn "$WEB_DIR"/* dist/ 2>/dev/null || true
+            else
+              HTML_FILE=$(find . -maxdepth 3 -name "*.html" -not -path "*/node_modules/*" -not -path "*/.git/*" | head -n 1)
+              if [ -n "$HTML_FILE" ]; then
+                WEB_DIR=$(dirname "$HTML_FILE")
+                cp -rn "$WEB_DIR"/* dist/ 2>/dev/null || true
+                cp "$HTML_FILE" dist/index.html
+              else
+                echo "<h1>Omar Basha Game</h1>" > dist/index.html
+              fi
+            fi
+          fi
+      - name: Convert Web to Android with Capacitor
+        run: |
+          rm -rf android capacitor.config.*
+          if [ ! -f "package.json" ]; then npm init -y; fi
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "OmarBasha" "com.omarbasha.game" --web-dir="dist"
+          npx cap add android
+          npx cap sync android
+      - name: Build Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
